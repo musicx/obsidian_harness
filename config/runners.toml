@@ -4,6 +4,7 @@
 # config directory (WORKSHEET_CONFIG_DIR). Roles stay unchanged either way.
 # Placeholders filled per run: {system_prompt_file}, {system_prompt}, {prompt_file}, {view}.
 # `format` tells the engine how to read stdout (text | pi-json | grok-json); the JSON formats report token usage.
+# `fallback` names the runner tried once when this one fails; the fallback_* runners differ only in the model.
 #
 # MCP: every pi runner loads the built-in MCP support and the servers in this machine's ~/.pi/agent/mcp.json.
 # --no-extensions also turns off pi's built-in extensions, so -e brings back mcp, codemode (reaches servers with
@@ -21,6 +22,18 @@ command = [
   "--append-system-prompt", "{system_prompt_file}",
   "@{prompt_file}",
 ]
+fallback = "fallback_small"
+
+[runners.fallback_small]
+format = "pi-json"
+command = [
+  "${WORKSHEET_PI_BIN}", "-p", "--mode", "json", "--no-session", "--no-context-files", "--no-skills", "--no-extensions",
+  "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search",
+  "--tools", "codemode,tool_search,mcp__*",
+  "--model", "${WORKSHEET_FALLBACK_MODEL}",
+  "--append-system-prompt", "{system_prompt_file}",
+  "@{prompt_file}",
+]
 
 [runners.strong]
 format = "pi-json"
@@ -29,6 +42,18 @@ command = [
   "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search",
   "--tools", "read,grep,find,ls,edit,write,codemode,tool_search,mcp__*",
   "--model", "${WORKSHEET_STRONG_MODEL}",
+  "--append-system-prompt", "{system_prompt_file}",
+  "@{prompt_file}",
+]
+fallback = "fallback_strong"
+
+[runners.fallback_strong]
+format = "pi-json"
+command = [
+  "${WORKSHEET_PI_BIN}", "-p", "--mode", "json", "--no-session", "--no-context-files", "--no-skills", "--no-extensions",
+  "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search",
+  "--tools", "read,grep,find,ls,edit,write,codemode,tool_search,mcp__*",
+  "--model", "${WORKSHEET_FALLBACK_MODEL}",
   "--append-system-prompt", "{system_prompt_file}",
   "@{prompt_file}",
 ]
@@ -42,6 +67,18 @@ command = [
   "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search", "--approve",
   "--tools", "read,grep,find,ls,edit,write,codemode,tool_search,mcp__*",
   "--model", "${WORKSHEET_STRONG_MODEL}",
+  "--append-system-prompt", "{system_prompt_file}",
+  "@{prompt_file}",
+]
+fallback = "fallback_analysis"
+
+[runners.fallback_analysis]
+format = "pi-json"
+command = [
+  "${WORKSHEET_PI_BIN}", "-p", "--mode", "json", "--no-session", "--no-context-files", "--no-skills", "--no-extensions",
+  "-e", "builtin:mcp", "-e", "builtin:codemode", "-e", "builtin:tool-search", "--approve",
+  "--tools", "read,grep,find,ls,edit,write,codemode,tool_search,mcp__*",
+  "--model", "${WORKSHEET_FALLBACK_MODEL}",
   "--append-system-prompt", "{system_prompt_file}",
   "@{prompt_file}",
 ]
