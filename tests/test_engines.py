@@ -226,3 +226,39 @@ def test_eval_routing_with_engines(env: Env, capsys):
     assert capsys.readouterr().out.splitlines()[:3] == [
         "web 1/2", "  run 2: register ingest(project=None, engine=oracle)",
         "total 1/2 runs passed; 0 case(s) passed fewer than half of their runs"]
+
+
+def test_external_local_path_auto_routes_to_local_files_engine_and_runs(engines: Engines):
+    env = engines.env
+    cfg = engines.config()
+    # Without an explicit engine, external ~/ or / paths auto-route to the engine offering `local-files`.
+    assert decide(cfg, {"skill": "ingest", "project": None, "capture": ["~/Downloads/2026_11_29_*"]},
+                  [])["tasks"][0]["engine"] == "mac"
+    assert decide(cfg, {"skill": "ingest", "project": None, "capture": ["/Users/me/report.pdf"]},
+                  [])["tasks"][0]["engine"] == "mac"
+    # Explicit engine overrides the default; vault-relative paths stay on coordinator.
+    assert decide(cfg, {"skill": "ingest", "project": None, "capture": ["/srv/file.md"], "engine": "oracle"},
+                  [])["tasks"][0]["engine"] == "oracle"
+    assert decide(cfg, {"skill": "ingest", "project": None, "capture": ["inbox/attachments/a.md"]},
+                  [])["tasks"][0]["engine"] == "oracle"
+
+    # End-to-end: librarian with resources=["local-files"] and a glob capture runs cleanly on mac
+    # (non-datasource capability resources must not fail datasource checks).
+    dl = env.tmp / "dl"
+    dl.mkdir()
+    (dl / "2026_11_29_a.md").write_text("# A\n\n" + "内容甲。" * 40)
+    (dl / "2026_11_29_b.md").write_text("# B\n\n" + "内容乙。" * 40)
+    env.push({"inbox/2020-01-04 glob.md": f"收录 {dl}/2026_11_29_ 开头的两篇\n"})
+    decision = register(capture=[str(dl / "2026_11_29_*")], title="收录两篇")
+    decision["tasks"][0]["resources"] = ["local-files"]
+    env.respond(decision)
+
+    engines.tick("oracle")
+    env.pull()
+    [task] = env.new_tasks()
+    assert task["engine"] == "mac" and task["status"] == "ready"
+
+    engines.tick("mac")
+    env.pull()
+    task = task_meta(env, task["id"])
+    assert task["status"] == "done" and len(task["context"]) == 2

@@ -155,7 +155,7 @@ def test_two_tasks_have_independent_outcomes(seeded: Env):
     assert ok["status"] == "done" and missing["status"] == "blocked"
     page = env.text("inbox/2020-01-02 a.md")
     assert f"> [!task] [[{ok['id']}]] · librarian · done" in page
-    assert f"> [!task] [[{missing['id']}]] · librarian · blocked\n> 材料采集失败：/nonexistent/x.md：找不到文件" in page
+    assert f"> [!task] [[{missing['id']}]] · librarian · blocked\n> 材料采集失败：`/nonexistent/x.md`：找不到文件" in page
 
 
 def run_tracker(env: Env, mode: str, monkeypatch) -> dict:

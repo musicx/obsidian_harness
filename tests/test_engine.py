@@ -127,7 +127,7 @@ def test_capture_failure_blocks_task(seeded: Env):
     [task] = env.new_tasks()
     assert task["status"] == "blocked" and task["context"] == []
     assert last_block(env.text("inbox/2020-01-02 a.md")) == [
-        f"> [!task] [[{task['id']}]] · librarian · blocked", "> 材料采集失败：/nonexistent/report.pdf：找不到文件"]
+        f"> [!task] [[{task['id']}]] · librarian · blocked", "> 材料采集失败：`/nonexistent/report.pdf`：找不到文件"]
     assert not env.listing.exists()
 
 

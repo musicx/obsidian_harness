@@ -5,7 +5,7 @@ import logging
 import tempfile
 from pathlib import Path, PurePosixPath
 
-from work_sheet.capture import capture_all
+from work_sheet.capture import capture_all, is_external_local_path
 from work_sheet.config import Config, Skill
 from work_sheet.gitops import commit, push
 from work_sheet.lint import frontmatter_of
@@ -196,7 +196,12 @@ def parse_decision(stdout: str, cfg: Config, existing: list[dict], relay_parent:
         if not eligible:
             raise InvalidDecision(f"没有一个引擎能同时满足 skill {skill.name} 和资源 {'、'.join(resources)}")
         if task.get("engine") is None:
-            task["engine"] = cfg.coordinator if cfg.coordinator in eligible else eligible[0]
+            preferred = eligible
+            if (cfg.registry and "local-files" in cfg.resources() and "local-files" not in resources
+                    and any(is_external_local_path(c) for c in capture_items)):
+                if local_eligible := cfg.eligible(skill, [*resources, "local-files"]):
+                    preferred = local_eligible
+            task["engine"] = cfg.coordinator if cfg.coordinator in preferred else preferred[0]
         elif task["engine"] not in eligible:
             raise InvalidDecision(f"skill {skill.name} 不能在引擎 {task['engine']} 上运行，可选：{'、'.join(eligible)}")
         if task.get("parent") is None and relay_parent:

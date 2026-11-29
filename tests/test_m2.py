@@ -101,10 +101,10 @@ def test_capture_any_runs_with_partial_material(seeded: Env):
     decision["tasks"][0]["capture_mode"] = "any"
     task = run_decision(seeded, decision)
     assert task["status"] == "done" and len(task["context"]) == 1 and task["capture_mode"] == "any"
-    assert task["capture_failed"] == ["/nonexistent/x.md：找不到文件"]
+    assert task["capture_failed"] == ["`/nonexistent/x.md`：找不到文件"]
     brief = seeded.listing.with_suffix(".brief.md").read_text()
-    assert "\n- 采集失败的材料：\n  - /nonexistent/x.md：找不到文件\n- 共用规范：" in brief
-    assert ">\n> 未能采集：/nonexistent/x.md\n> 新建：" in seeded.text("inbox/2020-01-02 a.md")
+    assert "\n- 采集失败的材料：\n  - `/nonexistent/x.md`：找不到文件\n- 共用规范：" in brief
+    assert ">\n> 未能采集：`/nonexistent/x.md`\n> 新建：" in seeded.text("inbox/2020-01-02 a.md")
 
 
 def test_capture_any_all_failing_blocks(seeded: Env):
@@ -113,7 +113,7 @@ def test_capture_any_all_failing_blocks(seeded: Env):
     task = run_decision(seeded, decision)
     assert task["status"] == "blocked" and task["context"] == [] and "capture_failed" not in task
     assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1:] == [
-        "> 材料采集失败：/nonexistent/x.md：找不到文件", "> 材料采集失败：/nonexistent/y.md：找不到文件"]
+        "> 材料采集失败：`/nonexistent/x.md`：找不到文件", "> 材料采集失败：`/nonexistent/y.md`：找不到文件"]
 
 
 def granted(path: str, proposal: str | None = None) -> dict:

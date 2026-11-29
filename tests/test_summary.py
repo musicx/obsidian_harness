@@ -28,4 +28,4 @@ def test_output_list():
     assert output_list([], [], []) == ""
     assert output_list(["wiki/concepts/Kelly criterion.md", "wiki/assets/chart.png"], [], []) == (
         "\n\n新建：[[wiki/concepts/Kelly criterion|Kelly criterion]]、`wiki/assets/chart.png`")
-    assert output_list([], ["wiki/index.md"], ["a.pdf", "b.md"]) == "\n\n未能采集：a.pdf、b.md\n修改：[[wiki/index|index]]"
+    assert output_list([], ["wiki/index.md"], ["a.pdf", "b.md"]) == "\n\n未能采集：`a.pdf`、`b.md`\n修改：[[wiki/index|index]]"

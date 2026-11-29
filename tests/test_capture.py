@@ -152,3 +152,101 @@ def test_doc_title():
     assert cap.doc_title("\n\n  First line \nsecond") == "First line"
     assert cap.doc_title("#hashtag line\n" + "x" * 150) == "#hashtag line"
     assert cap.doc_title("y" * 150) == "y" * 100
+
+
+def test_glob_directory_and_prefix_expansion(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    dl = tmp_path / "downloads"
+    dl.mkdir()
+    (dl / "2026_11_29_cross.md").write_text("# Cross\n\n" + "a" * 50)
+    (dl / "2026_11_29_series.md").write_text("# Series\n\n" + "b" * 50)
+    (dl / ".hidden.md").write_text("secret")
+    (dl / "other.md").write_text("# Other\n\n" + "c" * 50)
+
+    # Explicit glob skips hidden files and captures matching files in sorted order.
+    ctx, failed, blocked = cap.capture_all([str(dl / "2026_11_29_*.md")], vault)
+    assert blocked is None and failed == [] and len(ctx) == 2
+    assert [parse_frontmatter((vault / d / "source.md").read_text())[0]["source"] for d in ctx] == [
+        str(dl / "2026_11_29_cross.md"), str(dl / "2026_11_29_series.md")]
+
+    # Prefix fallback (with and without Markdown escaped underscores) resolves the same two files.
+    ctx_prefix, failed, blocked = cap.capture_all([str(dl / "2026_11_29_")], vault)
+    assert blocked is None and failed == [] and ctx_prefix == ctx
+    escaped = str(dl / "2026_11_29_").replace("_", r"\_")
+    ctx_escaped, failed, blocked = cap.capture_all([f"`{escaped}`"], vault)
+    assert blocked is None and failed == [] and ctx_escaped == ctx
+
+    # Directory captures all non-hidden direct files.
+    ctx_dir, failed, blocked = cap.capture_all([str(dl)], vault)
+    assert blocked is None and failed == [] and len(ctx_dir) == 3
+
+    # Non-matching glob and trailing-slash missing dir fail clearly with backtick-wrapped paths.
+    _, failed, blocked = cap.capture_all([str(dl / "nope_*.md")], vault)
+    assert blocked == f"材料采集失败：`{dl / 'nope_*.md'}`：找不到匹配的文件"
+    _, failed, blocked = cap.capture_all([str(dl / "2026_11_29_") + "/"], vault)
+    assert blocked == f"材料采集失败：`{str(dl / '2026_11_29_')}/`：找不到文件"
+
+    # Empty directory fails clearly.
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    (empty / ".DS_Store").write_text("x")
+    _, _, blocked = cap.capture_all([str(empty)], vault)
+    assert blocked == f"材料采集失败：`{empty}`：目录里没有可采集的文件"
+
+
+def test_obsidian_links_and_file_uri_capture(tmp_path):
+    vault = tmp_path / "vault"
+    (vault / "inbox" / "attachments").mkdir(parents=True)
+    (vault / "inbox" / "attachments" / "my report.txt").write_text("attachment body")
+    (vault / "briefings" / "x-digest").mkdir(parents=True)
+    (vault / "briefings" / "x-digest" / "2026-11-29.md").write_text("# Briefing\n\nbody")
+
+    e1 = cap.capture("![[my report.txt|报告]]", vault)
+    e2 = cap.capture("[link](inbox/attachments/my%20report.txt)", vault)
+    e3 = cap.capture("[[briefings/x-digest/2026-11-29#概要]]", vault)
+    ext = tmp_path / "spaced name.md"
+    ext.write_text("external body")
+    e4 = cap.capture(f"file://{ext.as_posix().replace(' ', '%20')}", vault)
+
+    assert e1 == e2  # deduplicated to same attachment
+    assert e3.endswith("-2026-11-29")
+    assert e4.endswith("-spaced-name")
+
+
+def test_glob_expand_limit_and_any_mode_partial_dir(tmp_path):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    many = tmp_path / "many"
+    many.mkdir()
+    for i in range(cap.MAX_EXPAND + 1):
+        (many / f"f{i:02d}.txt").write_text(f"body {i}")
+    _, _, blocked = cap.capture_all([str(many / "*.txt")], vault)
+    assert f"超过上限 {cap.MAX_EXPAND}" in blocked
+    _, _, blocked = cap.capture_all([str(many)], vault)
+    assert f"超过上限 {cap.MAX_EXPAND}" in blocked
+
+    # mode="any" skips unreadable/short PDF while capturing valid files in the same directory.
+    mixed = tmp_path / "mixed"
+    mixed.mkdir()
+    (mixed / "good.txt").write_text("valid text")
+    (mixed / "short.pdf").write_bytes(make_pdf(["short"]))
+    ctx, failed, blocked = cap.capture_all([str(mixed)], vault, mode="any")
+    assert blocked is None and len(ctx) == 1 and len(failed) == 1 and "short.pdf" in failed[0]
+
+
+def test_permission_error_becomes_capture_error(tmp_path, monkeypatch):
+    vault = tmp_path / "vault"
+    vault.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("hello")
+    orig_read_bytes = type(secret).read_bytes
+
+    def deny(self):
+        if self == secret:
+            raise PermissionError("Operation not permitted")
+        return orig_read_bytes(self)
+
+    monkeypatch.setattr(type(secret), "read_bytes", deny)
+    _, _, blocked = cap.capture_all([str(secret)], vault)
+    assert "无权读取文件或目录" in blocked

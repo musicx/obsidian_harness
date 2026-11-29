@@ -2,8 +2,9 @@
 
 ## 材料
 
-- 用户给出的链接或文件路径原样放进对应任务的 `capture`。
-- 一页里有多份知识类材料：每份登记一个 `wiki-ingest` 任务。
+- 用户给出的链接或文件路径原样放进对应任务的 `capture`；本地材料支持单文件、目录（如 `~/Downloads/reports/`）、通配符（如 `~/Downloads/2026_11_29_*`）和 Obsidian 附件/链接（如 `![[report.pdf]]`、`[[briefings/...]]`）。
+- 用户描述了文件名前缀或目录内一批文件（如"~/Downloads 下以 `2026_11_29_` 开头的文件"）时，在 `capture` 里写成通配符路径（如 `~/Downloads/2026_11_29_*`）或目录路径，由目标引擎在采集时展开；这种未逐一列出文件名的批量材料登记成一个任务即可。
+- 一页里明确列出了多份知识类材料（多个链接或具体文件路径）：每份登记一个 `wiki-ingest` 任务。
 - 同一个项目的多份材料：登记成一个 `project-update` 任务，把它们都放进这个任务的 `capture`。
 - `answer`、`synthesis`、`digest`、`project-report`、`wiki-consolidate` 通常不需要 `capture`。
 - 用户要求把 `outputs/` 里的某篇文档"收进知识库"：登记 `wiki-ingest`，`capture` 填那个文件在 vault 里的路径。

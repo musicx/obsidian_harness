@@ -147,7 +147,7 @@ def truncate(text: str, keep_end: bool = False) -> str:
 
 
 def output_list(created: list[str], modified: list[str], uncaptured: list[str]) -> str:
-    lines = [f"未能采集：{'、'.join(uncaptured)}"] if uncaptured else []
+    lines = [f"未能采集：{'、'.join(f'`{u}`' for u in uncaptured)}"] if uncaptured else []
     lines += [f"{label}：" + "、".join(map(page_link, paths))
               for label, paths in (("新建", created), ("修改", modified)) if paths]
     return "\n\n" + "\n".join(lines) if lines else ""
@@ -193,7 +193,8 @@ def execute(cfg: Config, meta: dict, body: str, role: Role, skill: Skill, runs: 
     read_patterns = (expand(role.read + skill.read, meta, thread) + grant
                      + ([meta["proposal"]] if meta.get("proposal") else []))
     write_patterns = expand(role.write, meta, thread) + grant
-    sources = meta.get("resources") or []  # a task's resources name the data sources it queries
+    resources = meta.get("resources") or []
+    sources = resources if role.runner == "analysis" else [name for name in resources if name in cfg.datasources]
     if missing := [name for name in sources if name not in cfg.datasources]:
         return Outcome("failed", f"这台机器没有配置数据源 {missing[0]}")
     tracked = tracked_files(cfg)
@@ -326,11 +327,13 @@ def claim(cfg: Config, task_id: str, role: Role) -> tuple[dict, str] | None:
         if meta.get("capture") and not meta.get("context"):
             meta["context"], failed, blocked = capture_all(meta["capture"], root, meta.get("capture_mode", "all"))
             if blocked:
+                log.info("task %s: blocked (%s)", task_id, blocked.splitlines()[0])
                 finish(cfg, meta, body, "blocked", blocked, f"阻塞：{blocked}")
                 return None
             if failed:
                 meta["capture_failed"] = failed
             if skipped := already_ingested(cfg, meta, meta["context"]):
+                log.info("task %s: done (already ingested)", task_id)
                 finish(cfg, meta, body, "done", skipped, skipped)
                 return None
         meta["status"] = "running"
@@ -388,7 +391,7 @@ def run_task(cfg: Config, task_id: str) -> None:
     if status == "done":
         meta["outputs"] = created + modified
         meta |= {"files_created": created, "files_modified": modified, "files_deleted": deleted}
-        uncaptured = [f.rsplit("：", 1)[0] for f in meta.get("capture_failed") or []]
+        uncaptured = [f.rsplit("：", 1)[0].strip("`") for f in meta.get("capture_failed") or []]
         summary += output_list(created, modified, uncaptured)
         if extras:
             meta |= {f"report_{k}": v for k, v in extras.items()}
