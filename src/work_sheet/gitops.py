@@ -1,5 +1,6 @@
 import logging
 import subprocess
+from datetime import date, datetime
 
 from work_sheet.config import Config
 
@@ -28,6 +29,18 @@ def sync(cfg: Config) -> bool:
 
 def tracked_files(cfg: Config) -> list[str]:
     return [p for p in git(cfg, "ls-files", "-z").stdout.split("\0") if p]
+
+
+def file_created_date(cfg: Config, rel: str) -> date | None:
+    """Creation date of a tracked file (its add commit's author date in local time), or None."""
+    out = git(cfg, "log", "--follow", "--diff-filter=A", "--format=%aI", "--", rel, check=False).stdout
+    lines = [line.strip() for line in out.splitlines() if line.strip()]
+    if not lines:
+        return None
+    try:
+        return datetime.fromisoformat(lines[0]).astimezone().date()
+    except ValueError:
+        return None
 
 
 def dirty(cfg: Config) -> bool:

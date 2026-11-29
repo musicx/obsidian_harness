@@ -51,7 +51,7 @@ def analysis_task(resources: list[str]) -> dict:
 
 def test_analysis_task_gets_the_query_tool(analysis: Env, clickhouse: FakeClickHouse):
     env = analysis
-    env.push({"inbox/a.md": "答案是多少？\n"})
+    env.push({"inbox/2020-01-02 a.md": "答案是多少？\n"})
     env.respond(analysis_task(["a-share-data"]))
     env.tick()
     env.pull()
@@ -75,13 +75,13 @@ def test_analysis_task_gets_the_query_tool(analysis: Env, clickhouse: FakeClickH
 def test_sql_without_an_execution_record_fails(analysis: Env, monkeypatch):
     env = analysis
     monkeypatch.setenv("WS_MODE", "unlogged")
-    env.push({"inbox/a.md": "答案是多少？\n"})
+    env.push({"inbox/2020-01-02 a.md": "答案是多少？\n"})
     env.respond(analysis_task(["a-share-data"]))
     env.tick()
     env.pull()
     [task] = env.new_tasks()
     assert task["status"] == "failed" and not (env.human / "analysis").exists()
-    assert "> analysis/2026-11-14 答案.md 里的查询没有执行记录：SELECT 43 AS n…" in last_block(env.text("inbox/a.md"))
+    assert "> analysis/2026-11-14 答案.md 里的查询没有执行记录：SELECT 43 AS n…" in last_block(env.text("inbox/2020-01-02 a.md"))
 
 
 def test_unknown_resource_is_rejected(analysis: Env):
@@ -102,7 +102,7 @@ def test_resources_route_to_the_engine_that_has_them(analysis: Env):
     cfg = engines.config()
     assert decide(cfg, {"skill": "data-analysis", "resources": ["a-share-data"]}, [])["tasks"][0]["engine"] == "mac"
     assert decide(cfg, {"skill": "data-analysis"}, [])["tasks"][0]["engine"] == "oracle"
-    prompt = build_prompt(cfg, "inbox/a.md", "", "hi", [], None)
+    prompt = build_prompt(cfg, "inbox/2020-01-02 a.md", "", "hi", [], None)
     assert "- mac（worker）：个人电脑；资源：local-files、a-share-data（本机 ClickHouse：A 股日线）\n" in prompt
     assert '"resources": [], "engine": null}' in prompt
 
@@ -113,12 +113,12 @@ def test_missing_local_data_source_fails(analysis: Env):
     (env.tmp / "engines.toml").write_text(
         '[engines.main]\nrole = "coordinator"\ndescription = "本机"\nrunners = ["small", "strong", "analysis"]\n'
         '[engines.main.resources]\n"a-share-data" = "本机 ClickHouse"\n')
-    env.push({"inbox/a.md": "答案是多少？\n"})
+    env.push({"inbox/2020-01-02 a.md": "答案是多少？\n"})
     env.respond(analysis_task(["a-share-data"]))
     cli.main(["tick", *env.dirs(), "--engines-file", str(env.tmp / "engines.toml"), "--engine-id", "main"])
     env.pull()
     [task] = env.new_tasks()
-    assert task["status"] == "failed" and last_block(env.text("inbox/a.md"))[1] == "> 这台机器没有配置数据源 a-share-data"
+    assert task["status"] == "failed" and last_block(env.text("inbox/2020-01-02 a.md"))[1] == "> 这台机器没有配置数据源 a-share-data"
 
 
 def test_analysis_and_dataset_lint():

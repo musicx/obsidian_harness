@@ -20,7 +20,7 @@ def last_block(text: str) -> list[str]:
 def test_happy_path(seeded: Env):
     env = seeded
     src = article(env)
-    env.push({"inbox/a.md": f"请收录这篇文章：{src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"请收录这篇文章：{src}\n"})
     env.respond(register(capture=[str(src)]))
     env.tick()
     env.pull()
@@ -40,7 +40,7 @@ def test_happy_path(seeded: Env):
     note = env.text(f"tasks/{task['id']}.md")
     assert "派发 → strong" in note and "完成" in note
 
-    assert env.text("inbox/a.md").endswith(
+    assert env.text("inbox/2020-01-02 a.md").endswith(
         f"\n\n> [!task] [[{task['id']}]] · librarian · done\n"
         "> 新建 [[样例文章]]、[[概念甲]]。\n"
         ">\n"
@@ -59,10 +59,10 @@ def test_happy_path(seeded: Env):
 
     view, *listing = env.listing.read_text().split("\n")
     assert not Path(view).exists()
-    assert {"_brief.md", "inbox/a.md", f"{entry}/source.md", "wiki/index.md", "_skill/SKILL.md",
+    assert {"_brief.md", "inbox/2020-01-02 a.md", f"{entry}/source.md", "wiki/index.md", "_skill/SKILL.md",
             "_skills/wiki-style/SKILL.md", "_skills/wiki-style/references/example.md", "_context/names.md",
             "_context/candidates.md", "_context/health.md", "_context/changes.md"} <= set(listing)
-    assert not any(p.startswith(("tasks/", "projects/")) or p == "inbox/other.md" for p in listing)
+    assert not any(p.startswith(("tasks/", "projects/")) or p == "inbox/2020-01-01 other.md" for p in listing)
     brief = env.listing.with_suffix(".brief.md").read_text()
     assert "- 操作规程：_skill/SKILL.md（已附在提示中）\n" in brief
     assert "- 共用规范：\n  - _skills/wiki-style/SKILL.md\n" in brief
@@ -76,7 +76,7 @@ def test_happy_path(seeded: Env):
     tid = task["id"]
     assert subjects == [f"task({tid}): 收录样例文章|worksheet-bot|{tid}|librarian",
                         f"task({tid}): running|worksheet-bot|{tid}|librarian",
-                        f"dispatch: a|worksheet-bot|{tid}|dispatcher"]
+                        f"dispatch: 2020-01-02 a|worksheet-bot|{tid}|dispatcher"]
 
     prompt = (env.state / "vault" / "runs" / "dispatch-1" / "prompt.md").read_text()
     assert "## Already handled\n\n(none)" in prompt and str(src) in prompt
@@ -87,7 +87,7 @@ def test_happy_path(seeded: Env):
 def run_failing(env: Env, mode: str, monkeypatch) -> dict:
     monkeypatch.setenv("WS_MODE", mode)
     src = article(env)
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(register(capture=[str(src)]))
     env.tick()
     env.pull()
@@ -99,14 +99,14 @@ def test_write_scope_violation_fails_and_imports_nothing(seeded: Env, monkeypatc
     task = run_failing(seeded, "outside", monkeypatch)
     assert task["status"] == "failed" and task["outputs"] == []
     assert not (seeded.human / "practice").exists() and not (seeded.human / "wiki" / "sources").exists()
-    assert last_block(seeded.text("inbox/a.md")) == [
+    assert last_block(seeded.text("inbox/2020-01-02 a.md")) == [
         f"> [!task] [[{task['id']}]] · librarian · failed", "> 写入越界：practice/我们的做法.md"]
 
 
 def test_writing_a_generated_file_is_out_of_scope(seeded: Env, monkeypatch):
     task = run_failing(seeded, "generated", monkeypatch)
     assert task["status"] == "failed"
-    assert last_block(seeded.text("inbox/a.md"))[1] == "> 写入越界：wiki/index.md"
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1] == "> 写入越界：wiki/index.md"
     assert seeded.text("wiki/index.md").startswith("# 知识库目录")
 
 
@@ -114,26 +114,26 @@ def test_dead_wikilink_fails_lint(seeded: Env, monkeypatch):
     task = run_failing(seeded, "deadlink", monkeypatch)
     assert task["status"] == "failed"
     assert not (seeded.human / "wiki" / "sources").exists()
-    block = "\n".join(last_block(seeded.text("inbox/a.md")))
+    block = "\n".join(last_block(seeded.text("inbox/2020-01-02 a.md")))
     assert "检查未通过" in block and "[[不存在的页面]]" in block
 
 
 def test_capture_failure_blocks_task(seeded: Env):
     env = seeded
-    env.push({"inbox/a.md": "收录 /nonexistent/report.pdf\n"})
+    env.push({"inbox/2020-01-02 a.md": "收录 /nonexistent/report.pdf\n"})
     env.respond(register(capture=["/nonexistent/report.pdf"]))
     env.tick()
     env.pull()
     [task] = env.new_tasks()
     assert task["status"] == "blocked" and task["context"] == []
-    assert last_block(env.text("inbox/a.md")) == [
+    assert last_block(env.text("inbox/2020-01-02 a.md")) == [
         f"> [!task] [[{task['id']}]] · librarian · blocked", "> 材料采集失败：/nonexistent/report.pdf：找不到文件"]
     assert not env.listing.exists()
 
 
 def test_follow_up_that_finishes_closes_the_blocked_task(seeded: Env):
     env = seeded
-    env.push({"inbox/a.md": "收录 /nonexistent/report.pdf\n"})
+    env.push({"inbox/2020-01-02 a.md": "收录 /nonexistent/report.pdf\n"})
     env.respond(register(capture=["/nonexistent/report.pdf"]))
     env.tick()
     env.pull()
@@ -141,7 +141,7 @@ def test_follow_up_that_finishes_closes_the_blocked_task(seeded: Env):
     assert blocked["status"] == "blocked"
 
     src = article(env)
-    env.push({"inbox/a.md": env.text("inbox/a.md") + f"\n文件在这里：{src}，再试一次\n"})
+    env.push({"inbox/2020-01-02 a.md": env.text("inbox/2020-01-02 a.md") + f"\n文件在这里：{src}，再试一次\n"})
     retry = register(capture=[str(src)])
     retry["tasks"][0]["parent"] = blocked["id"]
     env.respond(retry)
@@ -152,7 +152,7 @@ def test_follow_up_that_finishes_closes_the_blocked_task(seeded: Env):
     assert second["parent"] == first["id"] and second["status"] == "done"
     assert first["status"] == "done"
     assert f"完成：由 {second['id']} 接续完成" in env.text(f"tasks/{first['id']}.md")
-    assert f"> [!task] [[{first['id']}]] · librarian · done" in env.text("inbox/a.md")
+    assert f"> [!task] [[{first['id']}]] · librarian · done" in env.text("inbox/2020-01-02 a.md")
     env.tick()  # the next tick sees nothing to reconcile
     env.pull()
     assert "状态被手动改为" not in env.text(f"tasks/{first['id']}.md")
@@ -163,24 +163,24 @@ def test_rebase_conflict_blocks_task(seeded: Env, monkeypatch):
     task = run_failing(seeded, "conflict", monkeypatch)
     assert task["status"] == "blocked" and task["outputs"] == []
     assert not (seeded.human / "wiki" / "sources").exists()
-    assert seeded.text("inbox/a.md") == (f"人改了这一页\n\n> [!task] [[{task['id']}]] · librarian · blocked\n"
+    assert seeded.text("inbox/2020-01-02 a.md") == (f"人改了这一页\n\n> [!task] [[{task['id']}]] · librarian · blocked\n"
                                          "> 与远端的改动冲突，产出未导入\n")
 
 
 def test_pending_detection(seeded: Env):
     env = seeded
     page = "第一个问题\n\n> [!note] dispatcher · 未登记任务\n> 无关\n"
-    env.push({"inbox/a.md": page})
+    env.push({"inbox/2020-01-02 a.md": page})
     head = env.remote_head()
     env.respond({"action": "ignore", "reason": "仍然无关"})
     env.tick()
     assert env.remote_head() == head and env.dispatch_calls() == 0
 
-    env.push({"inbox/a.md": page + "\n新的问题\n"})
+    env.push({"inbox/2020-01-02 a.md": page + "\n新的问题\n"})
     head = env.remote_head()
     env.tick()
     assert env.dispatch_calls() == 1
-    assert git(env.remote, "log", "--format=%s", f"{head}..main").splitlines() == ["dispatch: a"]
+    assert git(env.remote, "log", "--format=%s", f"{head}..main").splitlines() == ["dispatch: 2020-01-02 a"]
     prompt = (env.state / "vault" / "runs" / "dispatch-1" / "prompt.md").read_text()
     assert "## Already handled\n\n第一个问题\n\n> [!note] dispatcher · 未登记任务\n> 无关" in prompt
     assert "## New from the human\n\n新的问题\n" in prompt
@@ -192,7 +192,7 @@ def test_pending_detection(seeded: Env):
 
 def test_invalid_dispatcher_output_twice_asks_human(seeded: Env):
     env = seeded
-    env.push({"inbox/a.md": "帮我看看\n"})
+    env.push({"inbox/2020-01-02 a.md": "帮我看看\n"})
     env.respond("not json at all", '{"action": "explode"}')
     env.tick()
     env.pull()
@@ -201,18 +201,18 @@ def test_invalid_dispatcher_output_twice_asks_human(seeded: Env):
     assert "# Your previous output was invalid\n\n输出里没有 JSON 对象" in retry_prompt
     [task] = env.new_tasks()
     assert task["role"] == "dispatcher" and task["skill"] == "ask" and task["status"] == "blocked"
-    block = last_block(env.text("inbox/a.md"))
+    block = last_block(env.text("inbox/2020-01-02 a.md"))
     assert block[0] == f"> [!task] [[{task['id']}]] · dispatcher · blocked"
     assert block[1].startswith("> 调度失败：action 必须是")
 
 
 def test_ignore_appends_note(seeded: Env):
     env = seeded
-    env.push({"inbox/a.md": "今天天气不错\n"})
+    env.push({"inbox/2020-01-02 a.md": "今天天气不错\n"})
     env.respond({"action": "ignore", "reason": "与知识库无关"})
     env.tick()
     env.pull()
-    assert env.text("inbox/a.md") == "今天天气不错\n\n> [!note] dispatcher · 未登记任务\n> 与知识库无关\n"
+    assert env.text("inbox/2020-01-02 a.md") == "今天天气不错\n\n> [!note] dispatcher · 未登记任务\n> 与知识库无关\n"
     assert env.new_tasks() == []
 
 

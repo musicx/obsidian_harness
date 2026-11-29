@@ -17,7 +17,7 @@ def researching(seeded: Env, monkeypatch) -> Env:
     src = article(seeded)
     monkeypatch.setenv("WS_RESEARCH_OUT", str(seeded.tmp / "research.json"))
     monkeypatch.setenv("WS_RESEARCH_CAPTURE", json.dumps([str(src)]))
-    seeded.push({"inbox/a.md": "围绕 X 扩展研究\n"})
+    seeded.push({"inbox/2020-01-02 a.md": "围绕 X 扩展研究\n"})
     return seeded
 
 
@@ -37,7 +37,7 @@ def test_relay_registers_child_and_runs_it(researching: Env):
     assert ingest["parent"] == rid and ingest["depth"] == 1 and ingest["status"] == "done"
     assert "relay" not in ingest
     assert subjects_since(env, head) == [
-        "dispatch: a", f"task({rid}): running", f"task({rid}): 搜集资料", f"relay: {rid}",
+        "dispatch: 2020-01-02 a", f"task({rid}): running", f"task({rid}): 搜集资料", f"relay: {rid}",
         f"task({lid}): running", f"task({lid}): 收录样例文章"]
 
     assert json.loads((env.tmp / "research.json").read_text()) == {
@@ -58,8 +58,8 @@ def test_relay_ignore_adds_no_block(researching: Env):
     env.pull()
     [research] = env.new_tasks()
     assert research["relay"] == "done" and env.dispatch_calls() == 2
-    assert "[!note]" not in env.text("inbox/a.md")
-    assert last_block(env.text("inbox/a.md"))[0] == f"> [!task] [[{research['id']}]] · researcher · done"
+    assert "[!note]" not in env.text("inbox/2020-01-02 a.md")
+    assert last_block(env.text("inbox/2020-01-02 a.md"))[0] == f"> [!task] [[{research['id']}]] · researcher · done"
 
 
 def test_relay_cannot_grant(researching: Env):
@@ -72,7 +72,7 @@ def test_relay_cannot_grant(researching: Env):
     research, ask = env.new_tasks()
     assert env.dispatch_calls() == 3 and research["relay"] == "done"
     assert ask["role"] == "dispatcher" and ask["status"] == "blocked"
-    assert last_block(env.text("inbox/a.md"))[1] == "> 调度失败：接力登记的任务不能授予写权限"
+    assert last_block(env.text("inbox/2020-01-02 a.md"))[1] == "> 调度失败：接力登记的任务不能授予写权限"
 
 
 def test_decision_validation_capture_and_grant(env: Env):
@@ -88,7 +88,7 @@ def test_decision_validation_capture_and_grant(env: Env):
 
 
 def run_decision(env: Env, decision: dict) -> dict:
-    env.push({"inbox/a.md": "处理一下\n"})
+    env.push({"inbox/2020-01-02 a.md": "处理一下\n"})
     env.respond(decision)
     env.tick()
     env.pull()
@@ -104,7 +104,7 @@ def test_capture_any_runs_with_partial_material(seeded: Env):
     assert task["capture_failed"] == ["/nonexistent/x.md：找不到文件"]
     brief = seeded.listing.with_suffix(".brief.md").read_text()
     assert "\n- 采集失败的材料：\n  - /nonexistent/x.md：找不到文件\n- 共用规范：" in brief
-    assert ">\n> 未能采集：/nonexistent/x.md\n> 新建：" in seeded.text("inbox/a.md")
+    assert ">\n> 未能采集：/nonexistent/x.md\n> 新建：" in seeded.text("inbox/2020-01-02 a.md")
 
 
 def test_capture_any_all_failing_blocks(seeded: Env):
@@ -112,7 +112,7 @@ def test_capture_any_all_failing_blocks(seeded: Env):
     decision["tasks"][0]["capture_mode"] = "any"
     task = run_decision(seeded, decision)
     assert task["status"] == "blocked" and task["context"] == [] and "capture_failed" not in task
-    assert last_block(seeded.text("inbox/a.md"))[1:] == [
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1:] == [
         "> 材料采集失败：/nonexistent/x.md：找不到文件", "> 材料采集失败：/nonexistent/y.md：找不到文件"]
 
 
@@ -133,7 +133,7 @@ def test_without_grant_practice_write_is_out_of_scope(seeded: Env, monkeypatch):
     monkeypatch.setenv("WS_MODE", "practice_new")
     task = run_decision(seeded, register(capture=[]))
     assert task["status"] == "failed"
-    assert last_block(seeded.text("inbox/a.md"))[1] == "> 写入越界：practice/新做法.md"
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1] == "> 写入越界：practice/新做法.md"
 
 
 PRACTICE = "---\ntype: practice\nowner: human\ndescription: 现有做法\n---\n原文。\n"
@@ -144,7 +144,7 @@ def test_grant_existing_file_needs_proposal(seeded: Env):
     seeded.push({"practice/现有做法.md": PRACTICE})
     task = run_decision(seeded, granted("practice/现有做法.md"))
     assert task["role"] == "dispatcher" and task["status"] == "blocked"
-    assert last_block(seeded.text("inbox/a.md"))[1] == (
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1] == (
         "> 调度失败：修改已有的 practice/现有做法.md 需要一份状态为 proposed 的建议页")
 
 
@@ -163,7 +163,7 @@ def test_proposal_and_practice_frontmatter_lint(seeded: Env, monkeypatch):
     monkeypatch.setenv("WS_MODE", "bad_frontmatter")
     task = run_decision(seeded, granted("practice/新做法.md"))
     assert task["status"] == "failed"
-    block = last_block(seeded.text("inbox/a.md"))
+    block = last_block(seeded.text("inbox/2020-01-02 a.md"))
     assert "> proposals/2026-11-13-建议.md 的 frontmatter 不合规（type/target/status）" in block
     assert "> practice/新做法.md 的 frontmatter 不合规（type/owner）" in block
     assert not (seeded.human / "practice").exists()

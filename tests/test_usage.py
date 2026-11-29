@@ -71,7 +71,7 @@ def test_usage_recorded_for_dispatch_and_task(seeded: Env):
     env = seeded
     write_runners(env, small=pi_runner("dispatcher.py"), strong=pi_runner("librarian.py"))
     src = article(env)
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(register(capture=[str(src)]))
     env.tick()
     env.pull()
@@ -84,9 +84,9 @@ def test_usage_recorded_for_dispatch_and_task(seeded: Env):
     assert f"完成（用量：输入 6.5k、输出 150 tokens，约 $0.03，{round(task['usage']['seconds'])} 秒）" in note
     lines = ledger(env)
     assert [(line["kind"], line["task"], line["thread"], line["runner"], line["fallback"]) for line in lines] == [
-        ("dispatch", None, "inbox/a.md", "small", False), ("task", task["id"], "inbox/a.md", "strong", False)]
+        ("dispatch", None, "inbox/2020-01-02 a.md", "small", False), ("task", task["id"], "inbox/2020-01-02 a.md", "strong", False)]
     assert lines[1] | {"time": None, "seconds": None} == {
-        "time": None, "engine": "main", "kind": "task", "task": task["id"], "thread": "inbox/a.md", "runner": "strong",
+        "time": None, "engine": "main", "kind": "task", "task": task["id"], "thread": "inbox/2020-01-02 a.md", "runner": "strong",
         "model": "anthropic/claude-test", "input": 1500, "output": 150, "cache_read": 5000, "cache_write": 0,
         "cost_usd": 0.03, "seconds": None, "fallback": False}
     usage_json = json.loads((env.state / "vault" / "runs" / task["id"] / "usage.json").read_text())
@@ -100,7 +100,7 @@ def test_usage_of_repair_and_fallback_runs(seeded: Env, monkeypatch):
                   backup=pi_runner("librarian.py"))
     monkeypatch.setenv("WS_MODE", "repairable")
     src = article(env)
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(register(capture=[str(src)]))
     env.tick()
     env.pull()
@@ -126,7 +126,7 @@ def test_views_only_get_recent_briefings(seeded: Env, monkeypatch):
 
     env.push({"briefings/x/old.md": briefing("daily", 8), "briefings/x/recent.md": briefing("daily", 7),
               "briefings/f/w20.md": briefing("weekly", 20), "briefings/f/w22.md": briefing("weekly", 22),
-              "briefings/f/nocadence.md": f"---\ndate: {today}\n---\n", "inbox/a.md": "看看简报\n"})
+              "briefings/f/nocadence.md": f"---\ndate: {today}\n---\n", "inbox/2020-01-02 a.md": "看看简报\n"})
     env.respond(register(capture=[]))
     env.tick()
     listing = env.listing.read_text().split("\n")

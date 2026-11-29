@@ -62,8 +62,8 @@ def test_cli_defaults_from_environment_and_dotenv(seeded: Env, monkeypatch):
     monkeypatch.setenv("WORKSHEET_ROLES_DIR", str(env.tmp / "roles"))
     forget(monkeypatch, "WORKSHEET_STATE_DIR")
     (env.tmp / ".env").write_text(f"WORKSHEET_STATE_DIR={env.tmp / 'from-dotenv'}\n")
-    env.push({"inbox/a.md": "今天天气不错\n"})
+    env.push({"inbox/2020-01-02 a.md": "今天天气不错\n"})
     env.respond({"action": "ignore", "reason": "无关"})
     cli.main(["tick"])
     assert (env.tmp / "from-dotenv" / "vault" / "engine.log").exists()
-    assert git(env.remote, "log", "-1", "--format=%s").strip() == "dispatch: a"
+    assert git(env.remote, "log", "-1", "--format=%s").strip() == "dispatch: 2020-01-02 a"

@@ -121,7 +121,7 @@ class Env:
         counter = self.dispatch.with_suffix(".count")
         return int(counter.read_text()) if counter.exists() else 0
 
-    def push(self, files: dict[str, str], regenerated: bool = True) -> None:
+    def push(self, files: dict[str, str], regenerated: bool = True, author_date: str | None = None) -> None:
         """Commit and push files as the human; by default with the generated indexes already up to date,
         as they are after the engine's own commits, so the engine has nothing to scaffold."""
         for rel, text in files.items():
@@ -130,7 +130,12 @@ class Env:
         if regenerated:
             regenerate(self.human)
         git(self.human, "add", "-A")
-        git(self.human, "commit", "-m", "human edit")
+        if author_date:
+            env = os.environ | {"GIT_AUTHOR_DATE": author_date, "GIT_COMMITTER_DATE": author_date}
+            subprocess.run(["git", "commit", "-m", "human edit"], cwd=self.human, check=True, capture_output=True,
+                           text=True, env=env)
+        else:
+            git(self.human, "commit", "-m", "human edit")
         git(self.human, "push", "origin", "HEAD:main")
 
     def pull(self) -> None:
@@ -204,9 +209,9 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Env:
 def seeded(env: Env) -> Env:
     """A vault with a finished thread, its task note, and a wiki index already on the remote."""
     env.push({
-        "inbox/other.md": "旧的要求\n\n> [!task] [[T-20200101-001]] · librarian · done\n> 已完成\n",
+        "inbox/2020-01-01 other.md": "旧的要求\n\n> [!task] [[T-20200101-001]] · librarian · done\n> 已完成\n",
         "tasks/T-20200101-001.md": '---\nid: T-20200101-001\ntitle: old\nstatus: done\nrole: librarian\n'
-                                   'thread: "[[other]]"\n---\n## 简报\nold\n\n## 记录\n',
+                                   'thread: "[[2020-01-01 other]]"\n---\n## 简报\nold\n\n## 记录\n',
         "wiki/index.md": "# 目录\n",
     })
     return env

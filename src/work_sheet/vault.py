@@ -156,8 +156,14 @@ def replace_task_block(text: str, task_id: str, block: str) -> str:
     return append_block(text, block)
 
 
+def thread_stem(meta: dict) -> str:
+    """Thread note stem from a task's `thread` wikilink (`[[stem]]` or Obsidian's `[[inbox/stem]]`)."""
+    target = link_target(str(meta.get("thread") or "")).removesuffix(".md")
+    return target.removeprefix("inbox/")
+
+
 def thread_path(meta: dict) -> str:
-    return f"inbox/{meta['thread'].removeprefix('[[').removesuffix(']]')}.md"
+    return f"inbox/{thread_stem(meta)}.md"
 
 
 # --- task notes -------------------------------------------------------------
@@ -219,5 +225,7 @@ def create_task(root: Path, *, title: str, status: str, role: str, skill: str, p
 
 def update_block(root: Path, meta: dict, summary: str) -> None:
     page = root / thread_path(meta)
+    if not page.exists():
+        return
     block = task_block(meta["id"], meta["role"], meta["status"], summary)
     page.write_text(replace_task_block(page.read_text(), meta["id"], block))

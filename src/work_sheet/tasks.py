@@ -357,7 +357,8 @@ def close_blocked_parents(root: Path, meta: dict) -> None:
         pmeta["status"] = "done"
         write_task(root, pmeta, add_log(pbody, f"完成：由 {meta['id']} 接续完成"))
         page = root / thread_path(pmeta)
-        page.write_text(set_block_status(page.read_text(), parent, pmeta["role"], "done"))
+        if page.exists():
+            page.write_text(set_block_status(page.read_text(), parent, pmeta["role"], "done"))
         parent = pmeta.get("parent")
 
 

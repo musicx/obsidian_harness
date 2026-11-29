@@ -55,8 +55,9 @@ elif mode == "generated":
 elif mode == "conflict":
     # Simulate the human rewriting the thread page while the task runs.
     human = os.environ["WS_HUMAN"]
+    thread = re.search(r"^- 线程页：(.+)$", brief, re.M).group(1)
     subprocess.run(["git", "pull", "-q", "--rebase", "origin", "main"], cwd=human, check=True)
-    Path(human, "inbox/a.md").write_text("人改了这一页\n")
+    Path(human, thread).write_text("人改了这一页\n")
     subprocess.run(["git", "commit", "-qam", "human rewrite"], cwd=human, check=True)
     subprocess.run(["git", "push", "-q", "origin", "HEAD:main"], cwd=human, check=True)
     write("wiki/sources/样例文章.md", source_page("摘要。"))

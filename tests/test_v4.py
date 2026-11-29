@@ -53,14 +53,14 @@ def test_skill_read_patterns_only_for_that_skill(seeded: Env, monkeypatch):
     env = seeded
     monkeypatch.setenv("WS_MODE", "noop")
     env.push({"projects/alpha/status.md": "---\ntype: project-status\nproject: alpha\nas_of: 2026-11-01\n---\n",
-              "projects/alpha/log.md": "日志\n", "inbox/a.md": "做个跨项目摘要\n"})
+              "projects/alpha/log.md": "日志\n", "inbox/2020-01-02 a.md": "做个跨项目摘要\n"})
     env.respond(register(capture=[], skill="digest"))
     env.tick()
     listing = env.listing.read_text().split("\n")
     assert "projects/alpha/status.md" in listing and "projects/alpha/log.md" not in listing
 
     env.pull()
-    env.push({"inbox/b.md": "收录点什么\n"})
+    env.push({"inbox/2020-01-02 b.md": "收录点什么\n"})
     env.respond(register(capture=[]))
     env.tick()
     assert not any(p.startswith("projects/") for p in env.listing.read_text().split("\n"))
@@ -216,25 +216,25 @@ def test_lint_shrink_guard():
 def test_already_ingested_source_is_skipped_unless_forced(seeded: Env):
     env = seeded
     src = str(article(env))
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(register(capture=[src]))
     env.tick()
     env.pull()
 
     env.listing.unlink()
-    env.push({"inbox/b.md": f"再收录一次 {src}\n"})
+    env.push({"inbox/2020-01-02 b.md": f"再收录一次 {src}\n"})
     env.tick()
     env.pull()
     first, again = env.new_tasks()
     assert again["status"] == "done" and again["attempts"] == 0 and again["context"] == first["context"]
     summary = "这份材料已经收录过：[[样例文章]]。如需重新整理，请说明要重做。"
-    assert last_block(env.text("inbox/b.md")) == [f"> [!task] [[{again['id']}]] · librarian · done", f"> {summary}"]
+    assert last_block(env.text("inbox/2020-01-02 b.md")) == [f"> [!task] [[{again['id']}]] · librarian · done", f"> {summary}"]
     assert summary in env.text(f"tasks/{again['id']}.md") and not env.listing.exists()
 
     forced = register(capture=[src])
     forced["tasks"][0]["force"] = True
     env.respond(forced)
-    env.push({"inbox/c.md": f"重做 {src}\n"})
+    env.push({"inbox/2020-01-02 c.md": f"重做 {src}\n"})
     env.tick()
     env.pull()
     redo = env.new_tasks()[-1]
@@ -247,7 +247,7 @@ def test_scaffold_copies_missing_template_files_once(seeded: Env):
     env = seeded
     write_files(env.tmp / "vault-template", {"wiki/topics.md": "- 投资 — 下注\n",
                                              "wiki/concepts/_index.md": "# 占位\n",
-                                             "inbox/other.md": "模板里的页面\n"})
+                                             "inbox/2020-01-01 other.md": "模板里的页面\n"})
     env.push({"wiki/sources/s.md": "---\ntype: source\ndescription: 一份来源\n---\n"}, regenerated=False)
     head = env.remote_head()
     env.tick()
@@ -257,7 +257,7 @@ def test_scaffold_copies_missing_template_files_once(seeded: Env):
     assert env.text("wiki/topics.md") == "- 投资 — 下注\n"
     assert env.text("wiki/concepts/_index.md") == "# 概念\n\n"  # copied, then regenerated
     assert env.text("wiki/sources/_index.md") == "# 来源摘要\n\n- [[s]] — 一份来源\n"
-    assert env.text("inbox/other.md").startswith("旧的要求")  # existing files are never overwritten
+    assert env.text("inbox/2020-01-01 other.md").startswith("旧的要求")  # existing files are never overwritten
 
     head = env.remote_head()
     env.tick()
@@ -313,7 +313,7 @@ def test_failed_checks_get_one_repair_pass(seeded: Env, monkeypatch):
     assert "检查未通过，已要求修正一次" in note and note.index("修正一次") < note.index("完成")
     repair = (seeded.state / "vault" / "runs" / task["id"] / "repair" / "prompt.md").read_text()
     assert repair == "上一次的产出没有通过检查，问题列在 _feedback.md。只修正这些问题，不要改动其他内容；修正后更新 _report.md。"
-    assert last_block(seeded.text("inbox/a.md"))[1] == "> 修正了链接。"
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1] == "> 修正了链接。"
 
 
 def test_repair_that_does_not_fix_fails(seeded: Env, monkeypatch):
@@ -321,13 +321,13 @@ def test_repair_that_does_not_fix_fails(seeded: Env, monkeypatch):
     assert task["status"] == "failed" and task["attempts"] == 1
     assert (seeded.state / "vault" / "runs" / task["id"] / "repair" / "stdout.log").exists()
     assert "检查未通过，已要求修正一次" in seeded.text(f"tasks/{task['id']}.md")
-    assert last_block(seeded.text("inbox/a.md"))[1:] == [
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1:] == [
         "> 检查未通过：", "> wiki/sources/样例文章.md：链接 [[不存在的页面]] 找不到目标"]
 
 
 def test_dispatcher_outage_creates_nothing(seeded: Env):
     env = seeded
-    env.push({"inbox/a.md": "今天天气不错\n"})
+    env.push({"inbox/2020-01-02 a.md": "今天天气不错\n"})
     head = env.remote_head()
     env.respond("EXIT:1")
     env.tick()
@@ -335,14 +335,14 @@ def test_dispatcher_outage_creates_nothing(seeded: Env):
 
     env.respond({"action": "ignore", "reason": "无关"})
     env.tick()
-    assert subjects_since(env, head) == ["dispatch: a"]
+    assert subjects_since(env, head) == ["dispatch: 2020-01-02 a"]
 
 
 def test_relay_outage_leaves_relay_pending(seeded: Env, monkeypatch):
     env = seeded
     monkeypatch.setenv("WS_RESEARCH_OUT", str(env.tmp / "research.json"))
     monkeypatch.setenv("WS_RESEARCH_CAPTURE", json.dumps(["https://example.com/a"]))
-    env.push({"inbox/a.md": "围绕 X 扩展研究\n"})
+    env.push({"inbox/2020-01-02 a.md": "围绕 X 扩展研究\n"})
     env.respond({"action": "register", "reason": "r", "tasks": [
         {"skill": "research", "title": "搜集资料", "brief": "围绕 X 搜集", "capture": []}]}, "EXIT:1")
     env.tick()

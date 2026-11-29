@@ -13,7 +13,7 @@ from work_sheet.runner import run_runner
 from work_sheet.usage import Ledger, summary
 from work_sheet.tasks import already_ingested, matches
 from work_sheet.vault import (append_block, block_summary, create_task, list_tasks, quote, read_task,
-                              split_thread, task_block, thread_path, write_task)
+                              split_thread, task_block, thread_path, thread_stem, write_task)
 
 log = logging.getLogger(__name__)
 
@@ -304,7 +304,7 @@ def apply_decision(cfg: Config, path: str, decision: dict, note_on_ignore: bool 
 
 
 def thread_tasks(root: Path, stem: str) -> list[dict]:
-    return [t for t in list_tasks(root) if t.get("thread") == f"[[{stem}]]"]
+    return [t for t in list_tasks(root) if thread_stem(t) == stem]
 
 
 def projects_text(root: Path) -> str | None:

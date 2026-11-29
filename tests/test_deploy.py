@@ -38,7 +38,7 @@ def test_task_falls_back_after_restoring_the_view(seeded: Env):
     write_runners(env, small=runner("dispatcher.py"), strong=runner("broken.py", fallback="backup"),
                   backup=runner("librarian.py"))
     src = article(env)
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(register(capture=[str(src)]))
     env.tick()
     env.pull()
@@ -54,7 +54,7 @@ def test_dispatcher_fallback(seeded: Env):
     env = seeded
     write_runners(env, small=runner("broken.py", fallback="backup"), backup=runner("dispatcher.py"),
                   strong=runner("librarian.py"))
-    env.push({"inbox/a.md": "今天天气不错\n"})
+    env.push({"inbox/2020-01-02 a.md": "今天天气不错\n"})
     head = env.remote_head()
     env.respond("EXIT:1")  # primary and fallback both down: nothing happens
     env.tick()
@@ -62,7 +62,7 @@ def test_dispatcher_fallback(seeded: Env):
 
     env.respond({"action": "ignore", "reason": "无关"})
     env.tick()
-    assert subjects_since(env, head) == ["dispatch: a"]
+    assert subjects_since(env, head) == ["dispatch: 2020-01-02 a"]
 
 
 def test_unknown_fallback_is_a_config_error(env: Env):
@@ -144,7 +144,7 @@ def test_roles_cannot_write_briefings(seeded: Env, monkeypatch):
         LIBRARIAN_ROLE.replace('write: ["wiki/**", "proposals/**"]', 'write: ["wiki/**", "briefings/**"]'))
     task = run_failing(seeded, "briefing", monkeypatch)
     assert task["status"] == "failed"
-    assert last_block(seeded.text("inbox/a.md"))[1] == "> 写入越界：briefings/x-digest/2026/11/2026-11-10.md"
+    assert last_block(seeded.text("inbox/2020-01-02 a.md"))[1] == "> 写入越界：briefings/x-digest/2026/11/2026-11-10.md"
 
 
 # --- deploy/oracle ---------------------------------------------------------------------------------------
@@ -204,7 +204,7 @@ def test_timezone_sets_task_dates(seeded: Env, monkeypatch, restore_tz):
     local_today = datetime.now(ZoneInfo(zone)).date()
     monkeypatch.setenv("WS_MODE", "noop")
     monkeypatch.setenv("WORKSHEET_TIMEZONE", zone)
-    env.push({"inbox/a.md": "收录点什么\n"})
+    env.push({"inbox/2020-01-02 a.md": "收录点什么\n"})
     env.respond(register(capture=[]))
     env.tick()
     env.pull()
@@ -226,7 +226,7 @@ def test_engine_lock(seeded: Env, capsys):
     import fcntl
 
     env = seeded
-    env.push({"inbox/a.md": "今天天气不错\n"})
+    env.push({"inbox/2020-01-02 a.md": "今天天气不错\n"})
     env.respond({"action": "ignore", "reason": "无关"})
     head = env.remote_head()
     state = env.state / "vault"
@@ -239,4 +239,4 @@ def test_engine_lock(seeded: Env, capsys):
         assert f"另一个引擎进程正在使用 {state}（engine.lock 被占用）；本次不运行。" in capsys.readouterr().err
         assert env.remote_head() == head and not (state / "clone").exists()
     env.tick()
-    assert subjects_since(env, head) == ["dispatch: a"]
+    assert subjects_since(env, head) == ["dispatch: 2020-01-02 a"]

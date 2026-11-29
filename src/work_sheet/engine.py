@@ -1,15 +1,16 @@
 import logging
+import re
 import shutil
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 
 from work_sheet.config import Config
 from work_sheet.dispatch import dispatch_relay, dispatch_thread
 from work_sheet.feeds import import_feeds
 from work_sheet.generated import append_log, regenerate
-from work_sheet.gitops import commit, dirty, push, sync
+from work_sheet.gitops import commit, dirty, file_created_date, push, sync
 from work_sheet.tasks import run_task
-from work_sheet.vault import (add_log, block_status, list_tasks, read_task, set_block_status, split_thread,
-                              thread_path, update_block, write_task)
+from work_sheet.vault import (add_log, block_status, list_tasks, now, read_task, set_block_status, split_thread,
+                              thread_path, thread_stem, update_block, write_task)
 
 log = logging.getLogger(__name__)
 
@@ -17,6 +18,7 @@ STALE_RUNNING = "运行中断，或状态被手动改成了 running；把卡片�
 ASK_NOT_RUNNABLE = "提问类任务不能运行，请在线程页里回答"
 LOST_ENGINE = "引擎 {engine} 失联或超时未完成。确认它不再运行这个任务后，把卡片拖回 ready 可重跑。"
 MAX_PASSES = 10
+DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}(?!\d)")
 
 
 def pending_threads(cfg: Config) -> list[str]:
@@ -101,7 +103,8 @@ def reconcile(cfg: Config) -> None:
         elif meta["role"] == "dispatcher" and status == "ready":
             meta["status"] = "blocked"
             write_task(root, meta, add_log(body, ASK_NOT_RUNNABLE))
-            page.write_text(set_block_status(page.read_text(), meta["id"], meta["role"], "blocked"))
+            if page.exists():
+                page.write_text(set_block_status(page.read_text(), meta["id"], meta["role"], "blocked"))
         else:
             shown = block_status(page.read_text(), meta["id"]) if page.exists() else None
             if shown is None or shown == status:
@@ -113,6 +116,70 @@ def reconcile(cfg: Config) -> None:
         log.info("reconciled task statuses: %s", ", ".join(changed))
         commit(cfg, "reconcile: task statuses", "engine", changed)
         push(cfg)
+
+
+def inbox_date(cfg: Config, rel: str, tasks: list[dict]) -> date:
+    """Creation date of an inbox page: its git add date, else earliest task date, else today."""
+    if created := file_created_date(cfg, rel):
+        return created
+    dates = []
+    for meta in tasks:
+        try:
+            dates.append(date.fromisoformat(str(meta.get("created") or "")[:10]))
+        except ValueError:
+            pass
+    return min(dates) if dates else now().date()
+
+
+def rename_inbox(cfg: Config) -> bool:
+    """Coordinator: prefix undated inbox thread pages with their creation date (`YYYY-MM-DD <name>.md`)
+    and keep task links in sync. Returns False when a push conflict dropped the renames."""
+    root = cfg.clone
+    inbox = root / "inbox"
+    if not inbox.is_dir():
+        return True
+    all_tasks = list_tasks(root)
+    renamed, updated_tasks = [], []
+    for path in sorted(inbox.glob("*.md")):
+        if DATE_PREFIX.match(path.stem) or not path.read_text().strip():
+            continue
+        old_stem = path.stem
+        old_rel = f"inbox/{old_stem}.md"
+        linked = [m for m in all_tasks if thread_stem(m) == old_stem]
+        capturing = [m for m in all_tasks if old_rel in (m.get("capture") or [])]
+        if any(m.get("status") == "running" for m in linked + capturing):
+            # Another engine may be running this task and will write to the old thread path on finish.
+            continue
+        prefix = f"{inbox_date(cfg, old_rel, linked):%Y-%m-%d}"
+        base = f"{prefix} {old_stem.lstrip() or 'untitled'}"
+        new_stem, n = base, 1
+        while (inbox / f"{new_stem}.md").exists():
+            n += 1
+            new_stem = f"{base}-{n}"
+        path.rename(inbox / f"{new_stem}.md")
+        new_rel = f"inbox/{new_stem}.md"
+        seen = set()
+        for meta in linked + capturing:
+            tid = meta["id"]
+            if tid in seen:
+                continue
+            seen.add(tid)
+            tmeta, tbody = read_task(root, tid)
+            if thread_stem(tmeta) == old_stem:
+                tmeta["thread"] = f"[[{new_stem}]]"
+            if tmeta.get("capture"):
+                tmeta["capture"] = [new_rel if c == old_rel else c for c in tmeta["capture"]]
+            write_task(root, tmeta, tbody)
+            updated_tasks.append(tid)
+        renamed.append(f"{old_stem} -> {new_stem}")
+    if renamed:
+        log.info("renamed inbox pages: %s", ", ".join(renamed))
+        subject = f"inbox: rename {renamed[0]}" if len(renamed) == 1 else f"inbox: rename {len(renamed)} pages"
+        commit(cfg, subject, "engine", list(dict.fromkeys(updated_tasks)))
+        if not push(cfg):
+            log.warning("inbox rename dropped by a conflict; will retry next tick")
+            return False
+    return True
 
 
 def own_ready(cfg: Config) -> list[str]:
@@ -134,6 +201,8 @@ def tick(cfg: Config) -> None:
     feeds(cfg)
     post_process(cfg)
     reconcile(cfg)
+    if not rename_inbox(cfg):
+        return
     for path in pending_threads(cfg):
         dispatch_thread(cfg, path)
     # Relays can register new ready tasks and finished tasks can request relays, so repeat until quiet.

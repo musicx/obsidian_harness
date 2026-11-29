@@ -61,12 +61,12 @@ def engines(seeded: Env) -> Engines:
 
 
 def last_commit_files(env: Env) -> set[str]:
-    return set(git(env.remote, "-c", "core.quotepath=false", "show", "--name-only", "--format=", "main").split())
+    return {p for p in git(env.remote, "-c", "core.quotepath=false", "show", "--name-only", "--format=", "main").splitlines() if p}
 
 
 def test_single_engine_notes_have_no_engine(seeded: Env):
     src = article(seeded)
-    seeded.push({"inbox/a.md": f"收录 {src}\n"})
+    seeded.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     seeded.respond(register(capture=[str(src)]))
     seeded.tick()
     seeded.pull()
@@ -79,7 +79,7 @@ def test_routing_prompt_and_validation(engines: Engines):
     cfg = engines.config()
     assert [s.name for s in cfg.dispatchable()] == ["digest", "ingest", "local-ingest", "research", "restructure",
                                                      "update-project"]  # warehouse-query: nobody has its resource
-    prompt = build_prompt(cfg, "inbox/a.md", "", "hi", [], None)
+    prompt = build_prompt(cfg, "inbox/2020-01-02 a.md", "", "hi", [], None)
     assert ("# Engines\n\n- oracle（coordinator）：常驻服务器；资源：oracle-db\n"
             "- mac（worker）：个人电脑；资源：local-files\n\n# Skills\n") in prompt
     assert "- ingest（librarian）：把一份材料收录进知识库\n" in prompt
@@ -101,7 +101,7 @@ def test_research_runs_on_the_worker_and_the_coordinator_relays(engines: Engines
     monkeypatch.setenv("WS_RESEARCH_CAPTURE", json.dumps(["https://example.com/a"]))
     research = json.loads(json.dumps(RESEARCH))
     research["tasks"][0]["capture"] = [str(notes)]
-    env.push({"inbox/a.md": "围绕 X 扩展研究\n"})
+    env.push({"inbox/2020-01-02 a.md": "围绕 X 扩展研究\n"})
     env.respond(research, {"action": "ignore", "reason": "不需要后续"})
 
     engines.tick("oracle")
@@ -109,7 +109,7 @@ def test_research_runs_on_the_worker_and_the_coordinator_relays(engines: Engines
     [task] = env.new_tasks()
     tid = task["id"]
     assert task["engine"] == "mac" and task["status"] == "ready" and task["context"] == []
-    assert last_block(env.text("inbox/a.md")) == [f"> [!task] [[{tid}]] · researcher · ready",
+    assert last_block(env.text("inbox/2020-01-02 a.md")) == [f"> [!task] [[{tid}]] · researcher · ready",
                                                   "> 搜集资料（等待 mac 引擎执行）"]
     assert not list(env.tmp.glob("state-oracle/vault/runs/T-*"))  # the coordinator did not run it
 
@@ -121,7 +121,7 @@ def test_research_runs_on_the_worker_and_the_coordinator_relays(engines: Engines
     assert task["context"][0].startswith("raw/") and (env.human / task["context"][0] / "source.md").exists()
     assert task["relay"] == "pending" and task["files_created"] == [f"work/{tid}/搜集记录.md"]
     assert subjects_since(env, head) == [f"task({tid}): running", f"task({tid}): 搜集资料"]
-    assert last_commit_files(env) == {f"work/{tid}/搜集记录.md", f"tasks/{tid}.md", "inbox/a.md"}
+    assert last_commit_files(env) == {f"work/{tid}/搜集记录.md", f"tasks/{tid}.md", "inbox/2020-01-02 a.md"}
     assert env.dispatch_calls() == 1  # the worker never asks the dispatcher
 
     head = env.remote_head()
@@ -138,7 +138,7 @@ def test_worker_task_is_logged_by_the_coordinator_and_dedupes(engines: Engines, 
     env = engines.env
     src = article(env)
     ingest = register(capture=[str(src)], skill="local-ingest")
-    env.push({"inbox/a.md": f"收录 {src}\n"})
+    env.push({"inbox/2020-01-02 a.md": f"收录 {src}\n"})
     env.respond(ingest)
     engines.tick("oracle")
     engines.tick("mac")
@@ -154,20 +154,20 @@ def test_worker_task_is_logged_by_the_coordinator_and_dedupes(engines: Engines, 
     assert env.text("wiki/sources/_index.md") == "# 来源摘要\n\n- [[样例文章]] — 一篇样例文章的摘要\n"
 
     env.listing.unlink()
-    env.push({"inbox/b.md": f"再收录一次 {src}\n"})
+    env.push({"inbox/2020-01-02 b.md": f"再收录一次 {src}\n"})
     engines.tick("oracle")
     engines.tick("mac")
     env.pull()
     again = env.new_tasks()[-1]
     assert again["status"] == "done" and again["attempts"] == 0 and not env.listing.exists()
-    assert last_block(env.text("inbox/b.md"))[1] == "> 这份材料已经收录过：[[样例文章]]。如需重新整理，请说明要重做。"
+    assert last_block(env.text("inbox/2020-01-02 b.md"))[1] == "> 这份材料已经收录过：[[样例文章]]。如需重新整理，请说明要重做。"
 
 
 def test_worker_leaves_global_work_alone(engines: Engines):
     env = engines.env
     (env.tmp / "vault-template" / "wiki").mkdir(parents=True)
     (env.tmp / "vault-template" / "wiki" / "topics.md").write_text("- 投资 — 下注\n")
-    env.push({"inbox/a.md": "新的要求\n"})
+    env.push({"inbox/2020-01-02 a.md": "新的要求\n"})
     head = env.remote_head()
     engines.tick("mac")
     assert env.remote_head() == head and env.dispatch_calls() == 0
@@ -180,17 +180,17 @@ def test_reconcile_running_tasks_across_engines(engines: Engines):
     def note(tid: str, minutes_ago: float) -> str:
         claimed = (now - timedelta(minutes=minutes_ago)).isoformat(timespec="seconds")
         return (f"---\nid: {tid}\ntitle: t\nstatus: running\nrole: librarian\nskill: ingest\nengine: mac\n"
-                f'thread: "[[r]]"\nclaimed_at: "{claimed}"\n---\n## 简报\nx\n\n## 记录\n')
+                f'thread: "[[2020-01-03 r]]"\nclaimed_at: "{claimed}"\n---\n## 简报\nx\n\n## 记录\n')
 
     env.push({"tasks/T-20200103-001.md": note("T-20200103-001", 3),
               "tasks/T-20200103-002.md": note("T-20200103-002", 0.5),
-              "inbox/r.md": "做事\n\n> [!task] [[T-20200103-001]] · librarian · running\n> t\n\n"
-                            "> [!task] [[T-20200103-002]] · librarian · running\n> t\n"})
+              "inbox/2020-01-03 r.md": "做事\n\n> [!task] [[T-20200103-001]] · librarian · running\n> t\n\n"
+                                       "> [!task] [[T-20200103-002]] · librarian · running\n> t\n"})
     engines.tick("oracle")  # librarian timeout is 1 minute: 3 minutes is overdue, 30 seconds is not
     env.pull()
     assert task_meta(env, "T-20200103-001")["status"] == "blocked"
     assert task_meta(env, "T-20200103-002")["status"] == "running"
-    assert "> 引擎 mac 失联或超时未完成。确认它不再运行这个任务后，把卡片拖回 ready 可重跑。" in env.text("inbox/r.md")
+    assert "> 引擎 mac 失联或超时未完成。确认它不再运行这个任务后，把卡片拖回 ready 可重跑。" in env.text("inbox/2020-01-03 r.md")
 
     engines.tick("mac")  # the worker's own task, still running at its tick start, was interrupted
     env.pull()
