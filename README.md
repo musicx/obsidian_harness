@@ -101,6 +101,7 @@ cp .env.sample .env
 | `WORKSHEET_VAULT_REMOTE` | vault 仓库的地址；这台机器要能推送到它 |
 | `WORKSHEET_SMALL_MODEL` | 调度者用的模型，便宜的小模型即可 |
 | `WORKSHEET_STRONG_MODEL` | 执行任务用的模型 |
+| `WORKSHEET_FALLBACK_MODEL` | 主模型失败（超时、限流、故障）时顶上的备用模型，用于 `small` / `strong` / `analysis` |
 | `WORKSHEET_WEB_MODEL` | 联网搜集用的模型 |
 | `WORKSHEET_ENGINE_ID` | 这台机器在 `config/engines.toml` 里的名字，见[多台机器协作](#多台机器协作) |
 | `WORKSHEET_TIMEZONE` | 可选；引擎所在机器和你不在同一时区时填你的时区 |
@@ -109,7 +110,7 @@ cp .env.sample .env
 
 模型名用 `pi --list-models` 能看到的 `provider/model` 形式。`.env` 里不放密钥，模型的凭证由 pi 自己保存（在 pi 里执行 `/login`）。
 
-模型怎么调用定义在 [config/runners.toml](config/runners.toml)：角色只写 `small`、`strong`、`web` 这样的逻辑名，这个文件把逻辑名对应到具体的命令行。想换一个 CLI 或加参数，改这里；想给主模型配一个失败时顶上的备用模型，给 runner 加一行 `fallback = "另一个 runner 的名字"`。
+模型怎么调用定义在 [config/runners.toml](config/runners.toml)：角色只写 `small`、`strong`、`web`、`analysis` 这样的逻辑名，这个文件把逻辑名对应到具体的命令行。想换一个 CLI 或加参数，改这里；想给主模型配一个失败时顶上的备用模型，给 runner 加一行 `fallback = "另一个 runner 的名字"`。默认所有 pi runner 都会挂载本机 `~/.pi/agent/mcp.json` 中的 MCP 工具，如需收窄权限，把命令里的 `mcp__*` 改为具体白名单。
 
 ## 运行
 
@@ -125,20 +126,24 @@ uv run worksheet tick
 uv run worksheet run
 ```
 
-没有新内容时，一轮巡检只做一次 `git fetch`，不调用任何模型。
+没有新内容时，一轮巡检只做一次 `git fetch`，不调用任何模型。每个状态目录通过 `engine.lock` 保证同一时间只运行一个引擎进程；重复启动会直接退出（退出码 3）。
 
 ## 日常使用
 
-1. 在 `inbox/` 新建一页，写想要什么。材料直接贴链接，或把文件拖进这一页，或写文件路径。
+1. 在 `inbox/` 新建一页，写想要什么。材料可以用以下任意方式给出：
+   - 网页链接（自动抓取正文或直接识别 PDF 响应，按内容哈希去重）
+   - 拖进笔记的 Obsidian 附件（`![[file.pdf]]`、`inbox/attachments/...`）或 vault 内已有页面链接（如 `[[briefings/...]]`、`outputs/...`）
+   - 本机文件路径（单文件、`file://`、目录如 `~/Downloads/reports/`、通配符如 `~/Downloads/2026_11_29_*`，或以 `_`/`-` 结尾的文件名前缀；目录和通配符单次最多展开 20 个非隐藏文件）
 2. 执行 **Git: Commit-and-sync**。
-3. 引擎处理后，这一页下面会出现任务块：先是已接单，完成后是结果摘要和产出页面的链接；系统有疑问也写在这里。
-4. 想追问、提修改意见或回答它的问题，在任务块**下面**接着写，再同步。新的事情另开一页。
+3. 引擎处理前，如果这一页的文件名还不带 `YYYY-MM-DD` 日期前缀，协调引擎会自动按该页的 git 创建日期（按 `WORKSHEET_TIMEZONE` 换算）重命名为 `YYYY-MM-DD <原文件名>.md`，并同步更新关联任务里的链接。随后页面下方会出现任务块：先是已接单，完成后是结果摘要和产出页面的链接；系统有疑问也写在这里。
+4. 想追问、提修改意见或回答它的问题，在任务块**下面**接着写，再同步。新的事情另开一页。回应某个 `blocked` 任务后，接续的新任务完成时会自动把原阻塞任务一并标为 `done`。
 
 可以这样说：
 
 | 你写 | 系统做 |
 |---|---|
 | 把这篇文章收进知识库：〈链接〉 | 存档原文，写来源摘要，把内容并入已有的概念页 |
+| 收录 `~/Downloads/2026_11_29_*` 这两篇报告 | 在有本机文件的机器上展开匹配的文件，分别存档并并入知识库 |
 | 对比我们现有的评审做法，看哪里要升级：〈链接〉 | 写一页逐条的修改建议；你回复"采纳 1、3"后才改你的文档 |
 | 记一下我们现在做 X 的方式：…… | 整理成一页"我们的做法"，只用你说过的话 |
 | 围绕这篇文章里的 X，找找相关资料 | 联网搜集来源，采集后并入知识库 |
@@ -212,22 +217,27 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.worksheet.engine.pli
 [engines.oracle]
 role = "coordinator"            # 全局只有一个，应当常驻
 description = "常驻服务器……"
-runners = ["small", "strong"]
-resources = ["oracle-clickhouse"]
+runners = ["small", "strong", "analysis"]
+
+[engines.oracle.resources]
+oracle-clickhouse = "服务器上的 ClickHouse……"
 
 [engines.mac]
 role = "worker"
 description = "个人电脑，不常开；可以联网搜集……"
-runners = ["small", "strong", "web"]
-resources = ["a-share-data", "local-files"]
+runners = ["small", "strong", "web", "analysis"]
+
+[engines.mac.resources]
+a-share-data = "个人电脑上的 ClickHouse……"
+local-files = "个人电脑上的文件"
 ```
 
 每台机器在自己的 `.env` 里用 `WORKSHEET_ENGINE_ID` 说明自己是哪一个，然后照常运行 `worksheet run`。
 
-- **协调引擎**负责调度、铺模板、生成目录和日志，并执行定给自己的任务。
-- **执行引擎**只执行定给自己的任务。它没开机时，这些任务停在 `ready`，任务块里写着在等谁。
-- 任务定给谁：某个操作需要的 runner 或资源只有一台机器有，就定给那台；你在请求里明说"在我电脑上处理"，以你说的为准；否则由协调引擎自己做。
-- 材料由任务所在的机器采集，所以本机文件路径只有在任务定给那台机器时才读得到。
+- **协调引擎**负责调度、给未带日期的 `inbox/` 页面加创建日期前缀、铺模板、生成目录和日志，并执行定给自己的任务。
+- **执行引擎**只执行定给自己的任务（以及本机配置的外部简报导入）。它没开机时，这些任务停在 `ready`，任务块里写着在等谁。
+- 任务定给谁：某个操作需要的 runner 或资源只有一台机器有，就定给那台；你在请求里明说"在我电脑上处理"，以你说的为准；`capture` 含有 `~/` 或 `/` 开头的本机外部路径且未指定引擎时，自动路由到拥有 `local-files` 资源的机器；否则由协调引擎自己做。
+- 材料由任务所在的机器采集，所以本机文件路径、目录或通配符只有在任务定给那台机器时才读得到。
 
 只有一台机器时，删掉 `config/engines.toml` 或只留一个 `coordinator`，其余不变。
 
@@ -253,9 +263,10 @@ resources = ["a-share-data", "local-files"]
 |---|---|
 | 同步后一直没有任务块 | 引擎没在运行，或文字写在了任务块上方（只识别最后一个任务块**下面**的新内容） |
 | 任务一直是 `ready`，写着"等待某引擎执行" | 那台机器上的引擎没开 |
-| `blocked`：材料采集失败 | 链接需要登录或依赖 JS 渲染；把文件下载后拖进那一页，再把卡片拖回 `ready` |
+| `blocked`：材料采集失败 | 网页需要登录/JS 渲染，或本机路径不存在/无权读取/通配超 20 个文件；把文件拖进那一页或修正路径后在下方回复，新任务完成会自动关闭原阻塞卡片（也可手动拖回 `ready`） |
 | `failed`：检查未通过 | 产出违反了写入范围或页面规范，原因写在任务块里；引擎已让 agent 修正过一次。拖回 `ready` 可重跑 |
 | `failed`：运行中断 | 上次运行被打断；拖回 `ready` 重跑 |
+| 启动提示 `engine.lock` 被占用 | 同一状态目录已有引擎进程在运行；用 `launchctl` 或 `systemctl` 查看现有进程，不要手动再起一份 |
 | 日志里 `invalid dispatcher output` 后紧接着成功 | 调度者第一次输出不合规，已自动重问，无需处理 |
 | 模型服务连不上 | 引擎不会建任务，下一轮自动重试；配了备用模型时会先换备用模型 |
 | 看板或首页视图报错 | 确认 Obsidian 版本在 1.14 以上；`.base` 文件可以用 [vault-template/](vault-template/) 里的版本覆盖 |
@@ -275,12 +286,12 @@ uv run worksheet eval-routing
 仓库结构：
 
 ```
-src/work_sheet/     引擎
+src/work_sheet/     引擎（调度、采集、隔离执行、检查、索引生成、数据/联网 MCP 工具）
 roles/              角色：能读什么、能写什么、几条底线
-skills/             每种操作的规程，以及所有角色共用的写作规范
-config/             runner、引擎名册、路由规则
+skills/             每种操作的规程，以及所有角色共用的写作规范（writing）和 vault 规范
+config/             runner、引擎名册、数据源样例、路由规则
 vault-template/     vault 骨架
-deploy/oracle/      服务器部署样例
+deploy/             服务器（oracle）和 Mac（launchd）常驻部署样例
 evals/              调度者的路由评测用例
 docs/               设计文档与用户故事
 ```
